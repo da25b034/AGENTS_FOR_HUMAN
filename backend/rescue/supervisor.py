@@ -73,6 +73,10 @@ def advance(u, job):
         if reconsider_capacity(u, w) is None:
             consider_split(u, w)
         return
+    if w["status"] == "IN_TRANSIT":
+        if datetime.fromisoformat(w["deadline"]) <= now():
+            step(u, w, "TIMEOUT", "Supervisor", "Delivery deadline elapsed while awaiting recipient confirmation.", w["plan_id"])
+        return
     handoff = DEMO_HANDOFFS.get(w["status"])
     if handoff:
         role, action, participant = handoff

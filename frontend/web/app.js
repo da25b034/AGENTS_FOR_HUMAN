@@ -184,9 +184,11 @@ async function openRescue(id, focus) {
     detail = d;
     const w = d.workflow, p = d.plan;
     el("rescue").hidden = false;
-    el("title").textContent = (w.quantity ?? "?") + " meals · " + w.status;
+    const awaitingReceipt = mode === "demo" && w.autonomous_demo && w.status === "IN_TRANSIT";
+    el("title").textContent = (w.quantity ?? "?") + " meals · " + (awaitingReceipt ? "Awaiting recipient confirmation" : w.status);
     const parts = [ w.reason, "Workflow " + w.id, "Donor " + (snapshot?.vendors.find(x => x.id === w.vendor_id)?.name || w.vendor_id), "Pickup by " + time(w.pickup_deadline), "Deliver by " + time(w.deadline) ];
-    if (w.autonomous_demo) parts.push(w.watch_capacity ? "Supervisor is waiting for rider or recipient capacity to change." : "Autonomous simulation · rider and recipient actions are simulated.");
+    if (w.autonomous_demo) parts.push(w.watch_capacity ? "Supervisor is waiting for rider or recipient capacity to change." : "Autonomous simulation · rider actions advance automatically.");
+    if (awaitingReceipt) parts.push("Use Confirm receipt to acknowledge the handoff as the assigned recipient.");
     if (p) parts.push("Attempt " + w.attempts + " · " + p.status, "Rider " + (snapshot?.riders.find(x => x.id === p.rider_id)?.name || p.rider_id) + " → donor (" + p.pickup_mins + " min) → " + (snapshot?.ngos.find(x => x.id === p.ngo_id)?.name || p.ngo_id) + " (" + p.delivery_mins + " min). Margin at assignment " + p.margin + " min · " + p.route_source);
     if (w.decision) parts.push(w.decision.eligible + " of " + w.decision.evaluated + " pairs eligible. " + Object.entries(w.decision.rejected).map(([why, count]) => why + " (" + count + ")").join(" · "));
     replaceContent(el("facts"), ...parts.map(t => node("p", t)));

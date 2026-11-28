@@ -33,6 +33,10 @@ class SupervisorTests(unittest.TestCase):
     def row(self, key):
         return self.db.read(self.scope, key)[1]
 
+    def confirm(self, wid, key):
+        w = self.row("workflow/" + wid)
+        return self.send("workflows/" + wid + "/actions", key, {"action":"DELIVER", "plan_id":w["plan_id"]})
+
     def test_restart_concurrency_recovery_and_manual_isolation(self):
         result = self.send("simulation/trigger/rider_failure?autonomous_demo=true", "fail")
         wid = result["id"]
@@ -44,6 +48,10 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(self.row("workflow/" + wid)["status"], "ACCEPTED")
         for _ in range(5):
             demo_tick(SQLite(self.db.path), {})
+        self.assertEqual(self.row("workflow/" + wid)["status"], "IN_TRANSIT")
+        self.assertIsNone(self.db.read(self.scope, "stats/totals"))
+        self.confirm(wid, "receipt")
+        self.confirm(wid, "receipt")
         self.assertEqual(self.row("stats/totals"), {"meals_delivered":45, "auto_recoveries":1})
         self.assertIsNone(self.db.read(self.scope, "auto/" + wid))
         events = [row for _, _, row in self.db.rows(self.scope, "history/" + wid + "/")]
@@ -65,6 +73,8 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(self.row("workflow/" + second["id"])["status"], "ASSIGNED")
         for _ in range(4):
             demo_tick(self.db, {})
+        self.assertEqual(self.row("workflow/" + second["id"])["status"], "IN_TRANSIT")
+        self.confirm(second["id"], "capacity-receipt")
         self.assertEqual(self.row("stats/totals")["meals_delivered"], 45)
 
     def test_no_assumed_facts_or_operational_handoffs(self):
@@ -85,6 +95,8 @@ class SupervisorTests(unittest.TestCase):
         for _ in range(7):
             demo_tick(self.db, {})
         self.assertEqual(result, self.send("events/webhook/whatsapp", "donor", body))
+        self.assertEqual(self.row("workflow/" + result["id"])["status"], "IN_TRANSIT")
+        self.confirm(result["id"], "donation-receipt")
         self.assertEqual(self.row("workflow/" + result["id"])["status"], "DELIVERED")
         self.assertEqual(self.row("stats/totals")["meals_delivered"], 34)
 
@@ -107,7 +119,14 @@ class SupervisorTests(unittest.TestCase):
             for _ in range(8):
                 demo_tick(self.db, {})
         parent = self.row("workflow/" + wid)
-        self.assertEqual(parent["status"], "DELIVERED")
+        self.assertEqual(parent["status"], "PARTITIONED")
+        first, second = parent["children"]
+        for child in (first, second):
+            self.assertEqual(self.row("workflow/" + child)["status"], "IN_TRANSIT")
+        self.confirm(first, "first-receipt")
+        self.assertEqual(self.row("workflow/" + wid)["status"], "PARTITIONED")
+        self.confirm(second, "second-receipt")
+        self.assertEqual(self.row("workflow/" + wid)["status"], "DELIVERED")
         self.assertEqual([self.row("workflow/" + child)["quantity"] for child in parent["children"]], [80, 10])
         self.assertEqual(self.row("stats/totals")["meals_delivered"], 90)
 
@@ -125,3 +144,18 @@ class SupervisorTests(unittest.TestCase):
         for _, _, rider in self.db.rows(self.scope, "rider/"):
             self.assertIsNone(rider["owner"])
         self.assertEqual(self.row("ngo/ngo_2")["remaining"], 80)
+
+
+    def test_unconfirmed_receipt_expires_into_custody_review(self):
+        from datetime import timedelta
+        from backend.rescue import supervisor, workflow
+        result = self.send("simulation/trigger/normal?autonomous_demo=true", "late")
+        wid = result["id"]
+        for _ in range(4):
+            demo_tick(self.db, {})
+        self.assertEqual(self.row("workflow/" + wid)["status"], "IN_TRANSIT")
+        late = workflow.now() + timedelta(hours=2)
+        with patch.object(supervisor, "now", return_value=late), patch.object(workflow, "now", return_value=late):
+            demo_tick(self.db, {})
+        self.assertEqual(self.row("workflow/" + wid)["status"], "CUSTODY_REVIEW")
+        self.assertIsNone(self.db.read(self.scope, "stats/totals"))

@@ -273,7 +273,13 @@ def action(wid:str,body:Action,p=Depends(principal),key=Depends(request_key)):
         authorized(u,w,p,body.action)
         if p[0]=="operations" and body.action=="DELIVER" and p[1]!="ngo":
             raise Problem(403,"Recipient acknowledgement required")
-        return step(u,w,body.action,p[2],body.note,body.plan_id)
+        actor, note = p[2], body.note
+        if body.action == "DELIVER" and p[0].startswith("demo/"):
+            plan = require(u, "plan/" + w["plan_id"]) if w["plan_id"] else None
+            if plan:
+                actor = "Demo recipient · " + plan["ngo_id"]
+                note = note or "Receipt confirmed manually for " + plan["ngo_id"] + "."
+        return step(u,w,body.action,actor,note,body.plan_id)
     return command(store,p[0],p[2],key,{"wid":wid,**body.model_dump()},apply)
 
 
@@ -418,7 +424,7 @@ def agents():
             "Supervisor": "Commit guarded reservations, monitor capacity and enforce custody transitions. In autonomous demos choose wait or delegate a split.",
             "Dispatch": "Send operational offers and retry failed sends",
             **({"Demo rider": "Simulate acceptance, pickup and transit",
-                "Demo recipient": "Simulate receipt of an assigned delivery"} if MODE=="demo" else {}),
+                "Demo recipient": "Manually confirm receipt of an assigned delivery"} if MODE=="demo" else {}),
         },
     }
 

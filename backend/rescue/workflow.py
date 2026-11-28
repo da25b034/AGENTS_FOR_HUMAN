@@ -19,13 +19,12 @@ DEMO_HANDOFFS = {
     "ASSIGNED": ("Demo rider", "ACCEPT", "rider_id"),
     "ACCEPTED": ("Demo rider", "PICKUP", "rider_id"),
     "PICKED_UP": ("Demo rider", "TRANSIT", "rider_id"),
-    "IN_TRANSIT": ("Demo recipient", "DELIVER", "ngo_id"),
 }
 
 
 def schedule(u, w):
     key = "auto/" + w["id"]
-    if w["status"] in DEMO_HANDOFFS or (w["status"] in OPEN_CASE and (w.get("deadline") or w.get("pickup_deadline"))):
+    if w["status"] in DEMO_HANDOFFS or w["status"] == "IN_TRANSIT" or (w["status"] in OPEN_CASE and (w.get("deadline") or w.get("pickup_deadline"))):
         u.put(key, {"workflow_id": w["id"], "updated": w["updated"]})
     else:
         u.remove(key)
