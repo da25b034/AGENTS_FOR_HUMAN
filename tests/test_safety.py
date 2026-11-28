@@ -1,4 +1,3 @@
-import pytest
 from backend.tools.safety_tools import evaluate_delivery
 
 def test_safety_deterministic_pass():
@@ -72,3 +71,8 @@ def test_safety_deterministic_block_missing_rider():
     )
     assert decision.status == "BLOCK"
     assert "rider is unavailable" in decision.reasons
+
+
+def load_tests(loader, tests, pattern):
+    import unittest
+    return unittest.TestSuite(unittest.FunctionTestCase(f) for n,f in globals().items() if n.startswith("test_"))

@@ -1,17 +1,9 @@
-// import * as cdk from 'aws-cdk-lib/core';
-// import { Template } from 'aws-cdk-lib/assertions';
-// import * as Infrastructure from '../lib/infrastructure-stack';
-
-// example test. To run these tests, uncomment this file along with the
-// example resource in lib/infrastructure-stack.ts
-test('SQS Queue Created', () => {
-//   const app = new cdk.App();
-//     // WHEN
-//   const stack = new Infrastructure.InfrastructureStack(app, 'MyTestStack');
-//     // THEN
-//   const template = Template.fromStack(stack);
-
-//   template.hasResourceProperties('AWS::SQS::Queue', {
-//     VisibilityTimeout: 300
-//   });
+import {App} from 'aws-cdk-lib';
+import {Template,Match} from 'aws-cdk-lib/assertions';
+import {InfrastructureStack} from '../lib/infrastructure-stack';
+test('durable operations store, scoped identity, health check',()=>{
+  const t=Template.fromStack(new InfrastructureStack(new App(),'Test'));
+  t.hasResourceProperties('AWS::DynamoDB::Table',{DeletionProtectionEnabled:true,PointInTimeRecoverySpecification:{PointInTimeRecoveryEnabled:true}});
+  t.resourceCountIs('AWS::Cognito::UserPoolGroup',4);
+  t.hasResourceProperties('AWS::ECS::ExpressGatewayService',{HealthCheckPath:'/ready'});
 });

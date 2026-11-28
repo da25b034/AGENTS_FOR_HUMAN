@@ -8,3 +8,9 @@ __pycache__/
 frontend/node_modules/
 frontend/dist/
 frontend/.env
+
+var/
+node_modules/
+dist/
+cdk.out/
+*.sqlite3*

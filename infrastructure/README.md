@@ -1,14 +1,11 @@
-# Welcome to your CDK TypeScript project
+# AWS staging
 
-This is a blank project for CDK development with TypeScript.
+The stack creates a version-two DynamoDB table with point-in-time recovery, TTL for demo records, retention and deletion protection. The operational service never seeds it. It also creates an invite-only Cognito pool, four mutually exclusive groups, a public PKCE app client and an ECS Express service. The service runs the API and lease-based worker and serves the bundled console. The standalone Vercel build uses the same API.
 
-The `cdk.json` file tells the CDK Toolkit how to execute your app.
+Prerequisites include a bootstrapped CDK account and region supporting ECS Express, a default VPC suitable for its managed networking, Docker, Node 22+, an HTTPS dispatch gateway, a Secrets Manager secret containing its raw signing secret, and an HTTPS console origin for OAuth callbacks. The gateway must accept repeated requests with the same Idempotency-Key without duplicate dispatch. The task execution role reads the secret. A customer-managed KMS key requires a decrypt grant on that key.
 
-## Useful commands
+From this directory run npm ci, npm test -- --runInBand, npm run build and npx cdk synth. Supply DispatchEndpoint, DispatchSecretArn, ConsoleOrigin and LoginDomainPrefix to cdk deploy for your staging stack. Use the printed API endpoint plus /api as VITE_API_BASE when building the frontend for Vercel. Cognito redirects to the registered console origin. The bundled console can also use an operator-supplied access token.
 
-* `npm run build`   type-check the project
-* `npm run watch`   watch for changes and type-check
-* `npm run test`    perform the jest unit tests
-* `npx cdk deploy`  deploy this stack to your default AWS account/region
-* `npx cdk diff`    compare deployed stack with current state
-* `npx cdk synth`   emits the synthesized CloudFormation template
+Invite users and assign exactly one group per subject. Operators register rider, vendor and NGO profiles through PUT /api/participants/{kind}/{identifier}. Use the corresponding Cognito subject as the participant identifier. The optional donor WhatsApp number maps signed Meta messages to the profile. The API also accepts normalized, authenticated donor messages. Bedrock and WhatsApp are optional runtime integrations. Set their environment variables and grant only the selected model invocation permission when enabling Bedrock. Supply provider secrets through Secrets Manager.
+
+Check /ready, create a staging rescue, verify dispatch receipt, exercise recipient confirmation and restore a backup to a different table before cutover. Roll back by routing traffic back to the previous release. Preserve committed v2 transactions for reconciliation. The v2 table has a new physical identity. Existing v1 reservations, status strings and seeded meal counts must be reconciled before enabling writes in a shared pilot. No automated conversion can recover missing original deadlines or provenance.

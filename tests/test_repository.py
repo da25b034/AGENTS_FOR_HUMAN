@@ -1,129 +1,35 @@
-import pytest
-
-from backend.repositories.dynamodb_repository import DynamoDBRepository
-
-
-@pytest.fixture
-def repo():
-    repository = DynamoDBRepository()
-    repository.reset()
-    return repository
+import tempfile
+import unittest
+from backend.rescue.store import Conflict,SQLite,Unit,transact
 
 
-def test_vendor_persistence(repo):
-    repo.save_vendor(
-        "v1",
-        {
-            "name": "Test Restaurant",
-            "trust_score": 0.95
-        }
-    )
+class Repository(unittest.TestCase):
+    def setUp(self):
+        root=tempfile.TemporaryDirectory();self.addCleanup(root.cleanup)
+        self.db=SQLite(root.name+"/data");self.scope="scope"
 
-    vendor = repo.get_vendor("v1")
+    def test_pagination_and_prefix_isolation(self):
+        def fill(u):
+            for i in range(5):
+                u.put(f"r/{i}",{"id":i,"lat":28.615})
+            u.put("s/1",{"id":99})
+        transact(self.db,self.scope,fill)
+        a=list(self.db.rows(self.scope,"r/",2,True))
+        b=list(self.db.rows(self.scope,"r/",2,True,a[-1][0]))
+        self.assertEqual([v["id"] for _,_,v in a+b],[4,3,2,1])
+        self.assertEqual(a[0][2]["lat"],28.615)
 
-    assert vendor["id"] == "v1"
-    assert vendor["name"] == "Test Restaurant"
-    assert vendor["trust_score"] == 0.95
+    def test_conflict_rolls_back_every_write(self):
+        one=Unit(self.db,self.scope);one.put("a",1);one.put("b",1)
+        transact(self.db,self.scope,lambda u:u.put("b",2))
+        with self.assertRaises(Conflict):self.db.commit(one)
+        self.assertIsNone(self.db.read(self.scope,"a"))
+        self.assertEqual(self.db.read(self.scope,"b")[1],2)
 
-
-def test_surplus_persistence(repo):
-    repo.save_surplus(
-        "s1",
-        {
-            "vendor_id": "v1",
-            "quantity": 45,
-            "safe_window_mins": 42
-        }
-    )
-
-    surplus = repo.get_surplus("s1")
-
-    assert surplus["id"] == "s1"
-    assert surplus["vendor_id"] == "v1"
-    assert surplus["quantity"] == 45
-
-
-def test_all_surplus(repo):
-    repo.save_surplus("s1", {"quantity": 20})
-    repo.save_surplus("s2", {"quantity": 30})
-
-    surplus = repo.get_all_surplus()
-
-    ids = {item["id"] for item in surplus}
-
-    assert "s1" in ids
-    assert "s2" in ids
-
-
-def test_allocation_persistence(repo):
-    repo.save_allocation(
-        "plan1",
-        {
-            "surplus_id": "s1",
-            "ngo_id": "ngo1",
-            "rider_id": "rider1",
-            "status": "EXECUTING"
-        }
-    )
-
-    allocation = repo.get_allocation("plan1")
-
-    assert allocation["id"] == "plan1"
-    assert allocation["surplus_id"] == "s1"
-    assert allocation["ngo_id"] == "ngo1"
-    assert allocation["status"] == "EXECUTING"
-
-
-def test_event_recording(repo):
-    event = repo.record_event(
-        "SURPLUS_CREATED",
-        "vendor_1",
-        {
-            "surplus_id": "s1",
-            "quantity": 45
-        }
-    )
-
-    events = repo.get_events()
-
-    assert event["event_id"].startswith("evt_")
-    assert event["event_type"] == "SURPLUS_CREATED"
-    assert event["actor"] == "vendor_1"
-    assert len(events) == 1
-    assert events[0]["event_id"] == event["event_id"]
-
-
-def test_event_history(repo):
-    repo.record_event(
-        "SURPLUS_CREATED",
-        "vendor_1",
-        {"quantity": 45}
-    )
-
-    repo.record_event(
-        "ALLOCATION_CREATED",
-        "system",
-        {"plan_id": "plan1"}
-    )
-
-    events = repo.get_events()
-
-    assert len(events) == 2
-    assert events[0]["event_type"] == "SURPLUS_CREATED"
-    assert events[1]["event_type"] == "ALLOCATION_CREATED"
-
-
-def test_reset(repo):
-    repo.save_surplus("s1", {"quantity": 45})
-    repo.save_allocation("plan1", {"status": "EXECUTING"})
-    repo.record_event(
-        "SURPLUS_CREATED",
-        "vendor_1",
-        {"quantity": 45}
-    )
-
-    repo.reset()
-
-    assert repo.get_all_surplus() == []
-    assert repo.get_all_allocations() == []
-    assert repo.get_events() == []
+    def test_read_your_writes_and_removal(self):
+        def modify(u):
+            u.put("r/1",{"id":1});u.put("r/2",{"id":2})
+            self.assertEqual(len(list(u.rows("r/"))),2)
+        transact(self.db,self.scope,modify)
+        transact(self.db,self.scope,lambda u:u.remove("r/1"))
+        self.assertIsNone(self.db.read(self.scope,"r/1"))

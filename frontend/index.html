@@ -1,13 +1,15 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a1013"><link rel="icon" href="./favicon.svg"><title>AnnaSetu · Rescue operations</title><link rel="stylesheet" href="./style.css"></head><body>
+<main><header class="topbar"><div><p class="eyebrow">Food rescue network</p><h1>Anna<span>Setu</span></h1></div><div><strong id="mode">Connecting</strong><div id="connection">Waiting for the first snapshot</div></div></header>
+<section id="login" hidden class="panel"><h2>Participant sign-in</h2><button id="signin" hidden>Sign in with Cognito</button><form id="auth"><label for="token">Cognito access token</label><input type="password" id="token" required autocomplete="off"><button>Open workspace</button></form></section>
+<div id="notice" role="status" aria-live="polite"></div>
+<section id="workspace" hidden>
+<div class="dashboard"><div class="panel"><p class="eyebrow">Rescue queue</p><h2>Current work</h2><div id="metrics"></div><div id="queue"></div><button id="older" hidden>Load earlier rescues</button></div>
+<div class="panel"><p class="eyebrow">Intake</p><h2>Report a donation</h2><form id="report"><label for="vendor">Donor</label><select id="vendor" required></select><label for="message">Meal quantity, category and pickup window</label><textarea id="message" required minlength="3" maxlength="2000" placeholder="45 vegetarian meals ready, pickup within 60 minutes"></textarea><button>Submit report</button></form>
+<details id="demo" hidden><summary>Guided simulations</summary><p>Each scenario opens a fresh private sandbox with two riders. Your intake workspace is saved for this tab.</p><div id="scenarios"></div><button id="home">Return to intake workspace</button></details></div></div>
+<section class="panel" id="rescue" hidden><p class="eyebrow">Selected rescue</p><h2 id="title"></h2><div id="facts"></div><div id="actions"></div>
+<form id="clarify" hidden><h3>Complete the report</h3><label for="missingQty">Meal quantity</label><input id="missingQty" type="number" min="1" max="10000" required><label for="missingTime">Original pickup deadline (local time)</label><input id="missingTime" type="datetime-local" required><label for="missingCat">Category</label><select id="missingCat"><option>unknown</option><option>vegetarian</option><option>non-vegetarian</option></select><button>Resume this rescue</button></form><form id="evidence" hidden><h3>Review batch and route evidence</h3><p>Record the verified source, absolute deadlines and estimates for both route legs. Existing deadlines can only be shortened.</p>
+<label for="qty">Meals</label><input id="qty" type="number" min="1" max="10000" required><label for="category">Dietary category</label><select id="category"><option>unknown</option><option>vegetarian</option><option>non-vegetarian</option></select>
+<label for="pickup">Pickup deadline (local time)</label><input id="pickup" type="datetime-local" step="1" required><label for="delivery">Delivery deadline (local time)</label><input id="delivery" type="datetime-local" step="1" required>
+<label for="reference">Verified evidence reference</label><input id="reference" minlength="3" maxlength="400" required><div id="quoteFields"><p>Leave route fields empty to request configured road-network estimates, or enter a current quote.</p><label for="quoteRider">Quoted rider</label><select id="quoteRider"></select><label for="quoteNgo">Recipient</label><select id="quoteNgo"></select>
+<label for="leg1">Minutes to donor including pickup</label><input id="leg1" type="number" min="1"><label for="leg2">Minutes from donor through handoff</label><input id="leg2" type="number" min="1"><label for="valid">Quote valid until (local time)</label><input id="valid" type="datetime-local"></div><button>Save evidence and evaluate</button></form>
+<form id="split" hidden><label for="loads">Split this batch into two or three loads (meal counts separated by commas)</label><input id="loads" required placeholder="70, 20"><button>Reserve all loads</button></form><h3>Decision history</h3><ol id="history"></ol></section></section></main><script type="module" src="./app.js"></script></body></html>

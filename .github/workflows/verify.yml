@@ -1,0 +1,29 @@
+name: Verify rescue system
+on: [push, pull_request]
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ['8000:8000']
+    env:
+      AWS_ENDPOINT_URL_DYNAMODB: http://localhost:8000
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      DYNAMODB_LOCAL_TEST: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: pip install -r backend/requirements.txt playwright
+      - run: npm --prefix frontend run build
+      - run: python -m unittest discover -s tests -v
+      - run: python -m playwright install --with-deps chromium
+      - run: python experiments/browser.py
+      - run: docker build -f backend/Dockerfile -t annasetu:verify .
+      - run: npm ci && npm run build && npm test -- --runInBand && npx cdk synth
+        working-directory: infrastructure

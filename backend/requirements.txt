@@ -1,6 +1,6 @@
-boto3
-python-dotenv
-fastapi
-uvicorn
-pydantic
-strands-agents
+fastapi==0.141.1
+uvicorn==0.52.1
+pydantic==2.13.4
+httpx==0.28.1
+PyJWT[crypto]==2.13.0
+boto3>=1.35,<2

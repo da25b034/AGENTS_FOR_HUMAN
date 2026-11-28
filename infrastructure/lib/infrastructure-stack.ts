@@ -1,124 +1,56 @@
-import * as cdk from 'aws-cdk-lib';
-import { Construct } from 'constructs';
-import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
-import * as s3 from 'aws-cdk-lib/aws-s3';
-import * as sqs from 'aws-cdk-lib/aws-sqs';
-import * as events from 'aws-cdk-lib/aws-events';
-import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as path from 'path';
+import {CfnResource, CfnOutput, CfnParameter, Duration, RemovalPolicy, Stack, StackProps} from 'aws-cdk-lib';
+import {Construct} from 'constructs';
+import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
-import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
-import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
-import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
-import * as apprunner from '@aws-cdk/aws-apprunner-alpha';
-import * as ecr_assets from 'aws-cdk-lib/aws-ecr-assets';
+import * as db from 'aws-cdk-lib/aws-dynamodb';
+import * as ecr from 'aws-cdk-lib/aws-ecr-assets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 
-export class InfrastructureStack extends cdk.Stack {
-  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
-    super(scope, id, props);
 
-    // 1. Storage
-    const table = new dynamodb.Table(this, 'AnnaSetuStateTable', {
-      tableName: 'AnnaSetuStateTable',
-      partitionKey: { name: 'PK', type: dynamodb.AttributeType.STRING },
-      sortKey: { name: 'SK', type: dynamodb.AttributeType.STRING },
-      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: cdk.RemovalPolicy.DESTROY, 
+export class InfrastructureStack extends Stack {
+  constructor(scope:Construct,id:string,props?:StackProps) {
+    super(scope,id,props);
+    const consoleOrigin=new CfnParameter(this,'ConsoleOrigin',{type:'String',allowedPattern:'https://[A-Za-z0-9.-]+',description:'Vercel or custom HTTPS console origin without trailing slash'});
+    const domainPrefix=new CfnParameter(this,'LoginDomainPrefix',{type:'String',allowedPattern:'[a-z0-9-]+',description:'Unique Cognito hosted sign-in domain prefix'});
+    const endpoint=new CfnParameter(this,'DispatchEndpoint',{type:'String',allowedPattern:'https://.+'});
+    const secret=new CfnParameter(this,'DispatchSecretArn',{type:'String',description:'Existing Secrets Manager ARN holding the raw HMAC secret'});
+    const table=new db.Table(this,'RescueRecordsV2',{
+      partitionKey:{name:'PK',type:db.AttributeType.STRING},sortKey:{name:'SK',type:db.AttributeType.STRING},
+      billingMode:db.BillingMode.PAY_PER_REQUEST,timeToLiveAttribute:'expiry',deletionProtection:true,
+      pointInTimeRecoverySpecification:{pointInTimeRecoveryEnabled:true},removalPolicy:RemovalPolicy.RETAIN
     });
-
-    const archiveBucket = new s3.Bucket(this, 'AnnaSetuEventArchive', {
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
-      autoDeleteObjects: true,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-    });
-
-    // 2. Queueing & EventBridge
-    const dlq = new sqs.Queue(this, 'WorkflowDLQ', {
-      retentionPeriod: cdk.Duration.days(14),
-    });
-    const workflowQueue = new sqs.Queue(this, 'WorkflowQueue', {
-      visibilityTimeout: cdk.Duration.seconds(300),
-      deadLetterQueue: { queue: dlq, maxReceiveCount: 3 }
-    });
-
-    const eventBus = new events.EventBus(this, 'AnnaSetuBus', {
-      eventBusName: 'AnnaSetuOperationsBus'
-    });
-    
-    // Route domain events to workflow queue
-    new events.Rule(this, 'WorkflowRule', {
-      eventBus,
-      eventPattern: { source: ['annasetu.operations'] },
-      targets: [new targets.SqsQueue(workflowQueue)]
-    });
-
-    // 3. Auth
-    const userPool = new cognito.UserPool(this, 'AnnaSetuUsers', {
-      selfSignUpEnabled: false,
-      signInAliases: { email: true },
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
-    });
-    
-    // 4. API Compute (App Runner)
-    // Note: To successfully deploy, Docker daemon must be running or we use asset path.
-    // For this submission package, we define the AppRunner service using a local asset.
-    const imageAsset = new ecr_assets.DockerImageAsset(this, 'BackendImage', {
-      directory: '../backend', 
-    });
-
-    const appRunnerRole = new iam.Role(this, 'AppRunnerInstanceRole', {
-      assumedBy: new iam.ServicePrincipal('tasks.apprunner.amazonaws.com')
-    });
-
-    const apiService = new apprunner.Service(this, 'AnnaSetuAPI', {
-      source: apprunner.Source.fromAsset({
-        imageConfiguration: { port: 8000 },
-        asset: imageAsset
-      }),
-      instanceRole: appRunnerRole,
-    });
-
-    table.grantReadWriteData(appRunnerRole);
-    archiveBucket.grantReadWrite(appRunnerRole);
-    workflowQueue.grantConsumeMessages(appRunnerRole);
-    eventBus.grantPutEventsTo(appRunnerRole);
-
-    // Bedrock Access
-    appRunnerRole.addToPrincipalPolicy(new iam.PolicyStatement({
-      actions: ['bedrock:InvokeModel'],
-      resources: ['*']
-    }));
-
-    // 5. Frontend Hosting
-    const frontendBucket = new s3.Bucket(this, 'AnnaSetuFrontend', {
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
-      autoDeleteObjects: true,
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-    });
-
-    /*
-    const distribution = new cloudfront.Distribution(this, 'FrontendDistribution', {
-      defaultBehavior: {
-        origin: new origins.S3Origin(frontendBucket),
-        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-      },
-      defaultRootObject: 'index.html',
-      errorResponses: [{ httpStatus: 404, responsePagePath: '/index.html' }]
-    });
-
-    // We deploy the local dist output to the S3 bucket
-    new s3deploy.BucketDeployment(this, 'DeployFrontend', {
-      sources: [s3deploy.Source.asset('../frontend/dist')],
-      destinationBucket: frontendBucket,
-      distribution,
-    });
-    */
-
-    // 6. Outputs
-    new cdk.CfnOutput(this, 'DynamoDBTableName', { value: table.tableName });
-    new cdk.CfnOutput(this, 'S3BucketName', { value: archiveBucket.bucketName });
-    new cdk.CfnOutput(this, 'ApiUrl', { value: apiService.serviceUrl });
-    // new cdk.CfnOutput(this, 'FrontendUrl', { value: distribution.domainName });
-    new cdk.CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
+    const pool=new cognito.UserPool(this,'PilotUsers',{selfSignUpEnabled:false,signInAliases:{email:true},
+      removalPolicy:RemovalPolicy.RETAIN});
+    for(const groupName of ['operator','vendor','rider','ngo']){
+      new cognito.CfnUserPoolGroup(this,groupName,{userPoolId:pool.userPoolId,groupName});
+    }
+    const domain=pool.addDomain('Login',{cognitoDomain:{domainPrefix:domainPrefix.valueAsString}});
+    const client=pool.addClient('Console',{authFlows:{userSrp:true},generateSecret:false,
+      oAuth:{flows:{authorizationCodeGrant:true},scopes:[cognito.OAuthScope.OPENID],callbackUrls:[consoleOrigin.valueAsString+'/']},
+      accessTokenValidity:Duration.minutes(30),preventUserExistenceErrors:true});
+    const image=new ecr.DockerImageAsset(this,'RescueImage',{directory:path.resolve(__dirname,'../..'),
+      file:'backend/Dockerfile',exclude:['**/node_modules','**/.git','**/cdk.out','**/dist','**/var','**/__pycache__']});
+    const task=new iam.Role(this,'ApiTask',{assumedBy:new iam.ServicePrincipal('ecs-tasks.amazonaws.com')});
+    table.grantReadWriteData(task);
+    const execution=new iam.Role(this,'TaskExecution',{assumedBy:new iam.ServicePrincipal('ecs-tasks.amazonaws.com'),
+      managedPolicies:[iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AmazonECSTaskExecutionRolePolicy')]});
+    execution.addToPolicy(new iam.PolicyStatement({actions:['secretsmanager:GetSecretValue'],resources:[secret.valueAsString]}));
+    image.repository.grantPull(execution);
+    const infrastructure=new iam.Role(this,'ExpressInfrastructure',{assumedBy:new iam.ServicePrincipal('ecs.amazonaws.com'),
+      managedPolicies:[iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AmazonECSInfrastructureRoleforExpressGatewayServices')]});
+    const cluster=new ecs.CfnCluster(this,'PilotCluster',{});
+    const env={RESCUE_STORE:'dynamodb',APP_MODE:'operations',DYNAMODB_TABLE_NAME:table.tableName,
+      COGNITO_ISSUER:pool.userPoolProviderUrl,COGNITO_CLIENT_ID:client.userPoolClientId,DISPATCH_URL:endpoint.valueAsString,
+      WEB_ORIGINS:consoleOrigin.valueAsString,COGNITO_DOMAIN:domain.baseUrl(),CONSOLE_ORIGIN:consoleOrigin.valueAsString};
+    const service=new CfnResource(this,'RescueApi',{type:'AWS::ECS::ExpressGatewayService',properties:{
+      Cluster:cluster.attrArn,ExecutionRoleArn:execution.roleArn,InfrastructureRoleArn:infrastructure.roleArn,
+      TaskRoleArn:task.roleArn,HealthCheckPath:'/ready',Cpu:'256',Memory:'512',
+      PrimaryContainer:{Image:image.imageUri,ContainerPort:8000,Environment:Object.entries(env).map(([Name,Value])=>({Name,Value})),
+        Secrets:[{Name:'DISPATCH_SECRET',ValueFrom:secret.valueAsString}]}
+    }});
+    new CfnOutput(this,'ApiEndpoint',{value:service.getAtt('Endpoint').toString()});
+    new CfnOutput(this,'ClientId',{value:client.userPoolClientId});
+    new CfnOutput(this,'PoolId',{value:pool.userPoolId});
   }
 }
