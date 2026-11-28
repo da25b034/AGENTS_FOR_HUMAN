@@ -40,6 +40,18 @@ Try a report of “45 vegetarian meals ready, pickup within 60 minutes”. Follo
 | infrastructure | AWS CDK staging stack, retained DynamoDB table and Cognito groups. See infrastructure/README.md. |
 | experiments | Contention, browser acceptance, small-batch exact planning and chronological forecast evaluation. |
 
+## Multi-agent execution
+
+The supervisor coordinates an Intake agent, Planning agent and Recovery agent through the same rescue workflow. Intake extracts the donation draft. AnnaGuard filters candidate routes by availability, capacity and deadlines. Planning receives only eligible route metrics. If a rider fails before pickup, Recovery proposes a replacement against the original deadline. Neither proposal agent receives the donor's free text or can mutate records. The supervisor checks the proposal and commits the reservation transaction.
+
+Decision history shows the intake, eligibility check, proposal and reservation. Proposal events label their execution as `model`, `rules`, or `fallback`. If no routes pass AnnaGuard, the supervisor skips the proposal call. A configured provider timeout, invalid response or out-of-list choice uses deterministic ranking.
+
+### Run with Ollama
+
+Start Ollama and pull a model on the machine that runs the FastAPI backend, then set `OLLAMA_MODEL` to its tag. The existing `OLLAMA_BASE_URL` defaults to `http://127.0.0.1:11434`. All three agents can use that model. Intake only calls it when the deterministic extractor leaves fields unresolved. Test a free-text intake, the Normal rescue scenario, and the Rider failure scenario. The latter shows both Planning and Recovery events on the same workflow.
+
+For hosted Planning and Recovery, configure `RESCUE_AGENT_MODEL`, `RESCUE_AGENT_BASE_URL` (the HTTPS OpenAI-compatible API base including any version path) and `RESCUE_AGENT_API_KEY` as backend environment variables. This provider must support JSON object output. These variables configure the two proposal agents. Intake uses its existing Ollama adapter or operational Bedrock adapter. Without provider configuration the demo runs the same workflow with rules. The health of a configured provider is visible per proposal in decision history.
+
 ## State and inventory guarantees
 
 - A donor message has a stable idempotency key. A changed payload under the same key gets a conflict. Identical committed commands return their recorded outcome.

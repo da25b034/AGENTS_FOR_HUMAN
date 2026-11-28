@@ -5,6 +5,7 @@ from math import radians, sin, cos, asin, sqrt, ceil
 from uuid import uuid4
 import json
 
+from .agents import choose
 from .store import transact
 from backend.tools.safety_tools import evaluate_delivery
 
@@ -119,7 +120,7 @@ def record(u,w,actor,status,reason):
     return snapshot(w)
 
 
-def propose(u,w,actor,delay=0):
+def propose(u,w,actor,delay=0,*,recovery=False):
     clock=now()
     missing = []
     if not w.get("quantity"):
@@ -168,17 +169,29 @@ def propose(u,w,actor,delay=0):
             if reason:
                 rejected[reason]=rejected.get(reason,0)+1
     w["decision"]={"evaluated":len(ngos)*len(riders),"eligible":len(feasible),"rejected":rejected,"policy":"pilot-v2"}
+    event(u,w["id"],"AnnaGuard","ELIGIBILITY",
+          f"{len(feasible)} of {len(ngos)*len(riders)} pairs passed route and capacity checks.")
     if not feasible:
         status="SAFETY_BLOCKED" if "Route exceeds pickup or delivery deadline" in rejected else "HUMAN_REQUIRED"
         return record(u,w,actor,status,"; ".join(rejected) or "No registered candidates")
-    _,negative_margin,rid,nid,pickup,delivery=min(feasible)
+    proposal, agent_name, mode, reason = choose(feasible,w["quantity"],recovery)
+    _,_,rid,nid,pickup,delivery=proposal
+    # Account for time spent consulting the agent before committing a reservation.
+    clock=now()
+    margin=min(minutes(w["pickup_deadline"])-pickup,minutes(w["deadline"])-pickup-delivery)
+    quote=w.get("routes",{}).get(rid+"|"+nid)
+    event(u,w["id"],agent_name,"PROPOSAL",
+          f"{mode}: {reason}. Selected rider {rid} and recipient {nid}.")
+    w["decision"].update(agent=agent_name, mode=mode)
+    if margin<10 or (quote and datetime.fromisoformat(quote["valid_until"])<=clock):
+        return record(u,w,"Supervisor","HUMAN_REVIEW","Route margin or quote changed while checking the proposal.")
     rider=require(u,"rider/"+rid)
     ngo=require(u,"ngo/"+nid)
     pid=uid()
     chosen_quote=w.get("routes",{}).get(rid+"|"+nid,{})
     plan=dict(id=pid,workflow_id=w["id"],surplus_id=w.get("parent_id",w["id"]),previous_plan_id=w.get("plan_id"),
         rider_id=rid,ngo_id=nid,quantity=w["quantity"],eta_mins=pickup+delivery,
-        pickup_mins=pickup,delivery_mins=delivery,margin=-negative_margin,status="ASSIGNED",
+        pickup_mins=pickup,delivery_mins=delivery,margin=margin,status="ASSIGNED",
         offer_expires=min(clock+timedelta(minutes=5),datetime.fromisoformat(w["pickup_deadline"])).isoformat(),
         route_source="demo estimate" if u.scope.startswith("demo/") else chosen_quote.get("source","operator-verified quote"),
         created_at=stamp())
@@ -194,6 +207,7 @@ def propose(u,w,actor,delay=0):
         u.put("pending/"+pid,{"plan_id":pid})
         u.put("send/"+pid,dict(id=pid,status="PENDING",attempts=0,due=stamp(),plan_id=pid,
             workflow_id=w["id"],rider_id=rid,ngo_id=nid,vendor_id=w["vendor_id"],quantity=w["quantity"],rider_contact=rider.get("whatsapp_number")))
+    event(u,w["id"],"Supervisor","RESERVATION","Validated the proposal and reserved rider and recipient capacity.",pid)
     return record(u,w,actor,"ASSIGNED","Rider and recipient capacity reserved. Awaiting acceptance.")
 
 
@@ -205,6 +219,7 @@ def intake(u,vendor,draft,actor,delay=0):
     w=dict(id=created.strftime("%Y%m%d%H%M%S%f")+"-"+uid()[:12],vendor_id=vendor,created=created.isoformat(),quantity=draft.quantity,
         pickup_deadline=pickup,category=draft.category,deadline=pickup if demo else None,
         evidence={"source":"synthetic fixture"} if demo else None,plan_id=None,attempts=0,route_delay=delay)
+    event(u,w["id"],"Intake agent","EXTRACTION","Produced the structured donation draft.")
     return propose(u,w,actor,delay)
 
 
@@ -274,6 +289,6 @@ def step(u,w,action,actor,note="",expected_plan=None):
         u.put("stats/totals",metrics)
     if next_state=="FAILED":
         if w["attempts"]<3:
-            return propose(u,w,actor)
+            return propose(u,w,actor,recovery=True)
         return record(u,w,actor,"HUMAN_REQUIRED","Three assignment attempts exhausted.")
     return res

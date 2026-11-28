@@ -388,8 +388,16 @@ def get_plan(pid:str,p=Depends(principal)):
 
 @app.get("/api/agents")
 def agents():
-    return {"supervisor":"versioned lifecycle","signal":"Bedrock with deterministic fallback" if MODE=="operations" and os.getenv("SIGNAL_MODEL_ID") else "deterministic parser",
-        "allocation":"two-leg constrained ranking","safety":"pilot-v2"}
+    planning_provider = bool(os.getenv("RESCUE_AGENT_MODEL") or os.getenv("OLLAMA_MODEL"))
+    intake_provider = bool(os.getenv("OLLAMA_MODEL") or (MODE=="operations" and os.getenv("SIGNAL_MODEL_ID")))
+    return {
+        "supervisor": "deterministic lifecycle and transactional execution",
+        "signal": "model-assisted intake configured" if intake_provider else "deterministic intake",
+        "allocation": "planning agent",
+        "recovery": "recovery agent",
+        "planning_provider_configured": planning_provider,
+        "safety": "AnnaGuard deterministic gate",
+    }
 
 
 @app.get("/api/me")
