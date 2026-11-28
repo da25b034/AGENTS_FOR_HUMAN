@@ -154,6 +154,50 @@ class Lifecycle(unittest.TestCase):
             with self.subTest(ambiguous=ambiguous):
                 self.assertIsNone(extract(ambiguous).quantity)
 
+    def test_bulk_trays_keep_pickup_window_and_ask_for_servings(self):
+        text = "43 trays of mutton biryani, 56 minutes to pickup"
+        draft = extract(text)
+        self.assertEqual((draft.quantity, draft.pickup_minutes, draft.category),
+                         (None, 56, "non-vegetarian"))
+        result = self.post("events/webhook/whatsapp", {
+            "sender_id": "vendor_1", "text": text,
+        }, expected=202)
+        self.assertEqual(result["status"], "NEEDS_CLARIFICATION")
+        self.assertEqual(result["reason"], "Please enter how many people the donation can serve.")
+        self.assertIsNotNone(result["deadline"])
+        self.assertIsNone(extract("43 trays, 56.5 minutes to pickup").pickup_minutes)
+        self.assertIsNone(extract("43 trays, 56 minutes to cook").pickup_minutes)
+
+    def test_free_text_intake_examples(self):
+        examples = [
+            ("Thirty-four portions of butter chicken, pickup within an hour", 34, 60, "non-vegetarian"),
+            ("34 butterchicken, 60 minutes", 34, 60, "non-vegetarian"),
+            ("43 trays of mutton biryani, 56 minutes to pickup", None, 56, "non-vegetarian"),
+            ("43 trays of mutton biryani; each serves 5 people; pickup in 56 mins", 215, 56, "non-vegetarian"),
+            ("2 kg paneer, enough for 12 people; collect in half an hour", 12, 30, "unknown"),
+            ("60 vegetarian food packets, pick up in 1h 15m", 60, 75, "vegetarian"),
+            ("We have twenty-five veg lunch boxes; collection: 1.5 hours", 25, 90, "vegetarian"),
+            ("25 log ke liye dal chawal, 45 min tak le lo", 25, 45, "unknown"),
+            ("４０ plates of mutton biryani; collect within 30 mins.", 40, 30, "non-vegetarian"),
+            ("1,200 vegetarian meals; 2 hours for pickup", 1200, 120, "vegetarian"),
+            ("10 trays of biryani; 2 hours for pickup", None, 120, "unknown"),
+            ("10 trays of biryani; each feed was photographed; pickup in 2h", None, 120, "unknown"),
+            ("20–25 meals, pickup in 1 hour", None, 60, "unknown"),
+            ("about 25 meals, pickup in 1 hour", None, 60, "unknown"),
+            ("12 veg meals and 10 non-veg meals, 60 minutes", None, 60, "unknown"),
+            ("20 plates, cooked 60 minutes ago", 20, None, "unknown"),
+            ("20 meals ready in 60 minutes", 20, None, "unknown"),
+            ("20 meals; pickup in 30 minutes or 60 minutes", 20, None, "unknown"),
+            ("20 meals; pickup in 30 minutes; pickup in 60 minutes", 20, None, "unknown"),
+            ("20 meals; pick-up within 30 minutes; pickup in 30 minutes", 20, 30, "unknown"),
+            ("20 meals; pickup by 7 pm", 20, None, "unknown"),
+        ]
+        for text, quantity, minutes, category in examples:
+            with self.subTest(text=text):
+                result = extract(text)
+                self.assertEqual((result.quantity, result.pickup_minutes, result.category),
+                                 (quantity, minutes, category))
+
     def test_ollama_structured_draft_and_unavailable_fallback(self):
         import httpx
         with patch.dict(os.environ, {"OLLAMA_MODEL": "fixture"}):
