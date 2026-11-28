@@ -112,3 +112,5 @@ summary{cursor:pointer;color:#84edbf}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 main{margin:auto;padding:2rem}.topbar{display:flex;flex-wrap:wrap}.panel{padding:clamp(1rem,3vw,2rem);border-radius:16px;border:1px solid #30403f;background:#11191c}textarea{width:100%;min-height:90px;padding:.7rem;font:inherit}label{display:block}
+
+#autoOption input{width:auto;margin-right:.4rem;vertical-align:middle}

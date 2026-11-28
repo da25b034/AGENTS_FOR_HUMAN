@@ -186,9 +186,16 @@ async function openRescue(id, focus) {
     el("rescue").hidden = false;
     el("title").textContent = (w.quantity ?? "?") + " meals · " + w.status;
     const parts = [ w.reason, "Workflow " + w.id, "Donor " + (snapshot?.vendors.find(x => x.id === w.vendor_id)?.name || w.vendor_id), "Pickup by " + time(w.pickup_deadline), "Deliver by " + time(w.deadline) ];
+    if (w.autonomous_demo) parts.push(w.watch_capacity ? "Supervisor is waiting for rider or recipient capacity to change." : "Autonomous simulation · rider and recipient actions are simulated.");
     if (p) parts.push("Attempt " + w.attempts + " · " + p.status, "Rider " + (snapshot?.riders.find(x => x.id === p.rider_id)?.name || p.rider_id) + " → donor (" + p.pickup_mins + " min) → " + (snapshot?.ngos.find(x => x.id === p.ngo_id)?.name || p.ngo_id) + " (" + p.delivery_mins + " min). Margin at assignment " + p.margin + " min · " + p.route_source);
     if (w.decision) parts.push(w.decision.eligible + " of " + w.decision.evaluated + " pairs eligible. " + Object.entries(w.decision.rejected).map(([why, count]) => why + " (" + count + ")").join(" · "));
     replaceContent(el("facts"), ...parts.map(t => node("p", t)));
+    if (w.children) {
+        for (const [i, child] of w.children.entries()) {
+            el("facts").append(button("Open load " + (i + 1), () => act(() => openRescue(child, true))));
+        }
+    }
+    if (w.parent_id) el("facts").append(button("Open original batch", () => act(() => openRescue(w.parent_id, true))));
     const actions = cases.includes(w.status) ? [ "REEVALUATE", "CANCEL" ] : transitions[w.status] || [];
     replaceContent(el("actions"), ...actions.filter(a => (a !== "DELIVER" || mode === "demo" || role === "ngo") && (role === "operator" || role === "rider" && [ "ACCEPT", "PICKUP", "TRANSIT", "FAIL" ].includes(a) || role === "ngo" && a === "DELIVER" || role === "vendor" && a === "CANCEL")).map(a => button(labels[a], () => act(async () => {
         let note = "";
@@ -246,6 +253,7 @@ el("report").onsubmit = e => {
         if (text.length < 3) throw Error("Enter a donation report.");
         const r = await mutation("/events/webhook/whatsapp", {
             sender_id: el("vendor").value,
+            ...(mode === "demo" && { autonomous_demo: el("autonomous").checked }),
             text: text
         });
         el("message").value = "";
@@ -309,13 +317,14 @@ el("home").onclick = () => act(async () => {
 for (const [name, label] of Object.entries({
     normal: "Normal rescue",
     rider_failure: "Rider failure",
+    capacity_split: "Batch exceeds rider capacity",
     safety_block: "Safety block",
     clarification: "Missing details"
 })) {
     el("scenarios").append(button(label, () => act(async () => {
         token = await session();
         resetView();
-        await resultView(await mutation("/simulation/trigger/" + name, {}));
+        await resultView(await mutation("/simulation/trigger/" + name + "?autonomous_demo=" + el("autonomous").checked, {}));
     })));
 }
 
@@ -330,6 +339,7 @@ async function start() {
         login = config.login;
         el("mode").textContent = mode === "demo" ? "Simulation · private sandbox" : "Operations";
         el("demo").hidden = mode !== "demo";
+        el("autoOption").hidden = mode !== "demo";
         if (mode === "demo") {
             token = sessionStorage.getItem("home") || await session();
             sessionStorage.setItem("home", token);

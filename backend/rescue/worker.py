@@ -10,7 +10,8 @@ from datetime import timedelta
 import httpx
 
 from .store import Unit, transact
-from .workflow import OPEN_CASE, record, PRE_PICKUP, CUSTODY, now, stamp, step, uid, event
+from .supervisor import demo_tick
+from .workflow import OPEN_CASE, reconsider_capacity, record, PRE_PICKUP, CUSTODY, now, stamp, step, uid, event
 
 log=logging.getLogger(__name__)
 
@@ -92,6 +93,9 @@ def tick(store,scope,cursors,send=deliver):
                 if w["status"] in OPEN_CASE and any(d and d<=stamp() for d in (w.get("pickup_deadline"),w.get("deadline"))):
                     record(u,w,"timer","EXPIRED","Original deadline elapsed while awaiting review.")
                     return
+                if w.get("watch_capacity"):
+                    reconsider_capacity(u, w)
+                    return
                 if w["status"] in PRE_PICKUP | (CUSTODY-{"CUSTODY_REVIEW"}):
                     plan=u.get("plan/"+w["plan_id"])
                     expired=w["deadline"]<=stamp() or (w["status"] in PRE_PICKUP and w["pickup_deadline"]<=stamp())
@@ -106,6 +110,8 @@ def run(store,stop,operational):
         try:
             if operational:
                 tick(store,"operations",cursors)
+            else:
+                demo_tick(store, cursors)
             store.cleanup()
         except Exception:
             log.exception("Worker iteration failed")

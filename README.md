@@ -48,9 +48,9 @@ Decision history shows the intake, eligibility check, proposal and reservation. 
 
 ### Run with Ollama
 
-Start Ollama and pull a model on the machine that runs the FastAPI backend, then set `OLLAMA_MODEL` to its tag. The existing `OLLAMA_BASE_URL` defaults to `http://127.0.0.1:11434`. All three agents can use that model. Intake only calls it when the deterministic extractor leaves fields unresolved. Test a free-text intake, the Normal rescue scenario, and the Rider failure scenario. The latter shows both Planning and Recovery events on the same workflow.
+Start Ollama and pull a model on the machine that runs the FastAPI backend, then set `OLLAMA_MODEL` to its tag. The existing `OLLAMA_BASE_URL` defaults to `http://127.0.0.1:11434`. Intake, Planning, Recovery and the Supervisor’s demo split decision can use that model. Intake only calls it when the deterministic extractor leaves fields unresolved. Test a free-text intake, the Normal rescue scenario, and the Rider failure scenario. The latter shows both Planning and Recovery events on the same workflow.
 
-For hosted Planning and Recovery, configure `RESCUE_AGENT_MODEL`, `RESCUE_AGENT_BASE_URL` (the HTTPS OpenAI-compatible API base including any version path) and `RESCUE_AGENT_API_KEY` as backend environment variables. This provider must support JSON object output. These variables configure the two proposal agents. Intake uses its existing Ollama adapter or operational Bedrock adapter. Without provider configuration the demo runs the same workflow with rules. The health of a configured provider is visible per proposal in decision history.
+For hosted Planning, Recovery and the Supervisor’s demo split decision, configure `RESCUE_AGENT_MODEL`, `RESCUE_AGENT_BASE_URL` (the HTTPS OpenAI-compatible API base including any version path) and `RESCUE_AGENT_API_KEY` as backend environment variables. This provider must support JSON object output. Intake uses its existing Ollama adapter or operational Bedrock adapter. Without provider configuration the demo runs the same workflow with rules. The health of a configured provider is visible per proposal in decision history.
 
 ## State and inventory guarantees
 
@@ -112,3 +112,13 @@ npm --prefix frontend test
 For browser acceptance, build the frontend, install Playwright and its Chromium runtime, then run python experiments/browser.py. Set CHROMIUM_BIN to an existing Chromium executable if needed. The test starts the API on a free loopback port against a temporary SQLite database. GitHub Actions also includes DynamoDB Local, Docker, CDK tests and synthesis. The delivered verification results and outstanding staging work are in VALIDATION.md.
 
 For an existing deployment, keep the v1 table intact. Run python -m backend.rescue.legacy OLD_TABLE to obtain a read-only reconciliation inventory. Migrate confirmed participants through the onboarding endpoint. Reconcile open assignments with the operator, including original deadlines and physical custody, before transferring responsibility. Historical exports remain separately identifiable. V1 fixtures must never count as confirmed pilot deliveries.
+
+### Autonomous execution
+
+In demo mode, leave **Simulate rider and recipient actions automatically** selected and submit a report. A backend worker reads durable work records and advances the assigned demo rider through acceptance, pickup and transit. The assigned demo recipient then acknowledges delivery. Each transition passes through the same custody and deadline checks as a manual action. The worker takes one step per scan and survives browser closure. Restart recovery requires the same database. Uncheck the box to explore each transition manually.
+
+Try **Guided simulations → Rider failure** with automation enabled. Read the decision history in chronological order from the bottom. Look for the original Planning proposal, the failure, Recovery's replacement, and the simulated recipient's receipt. The trace labels model calls, rule decisions and model fallbacks. A safety block or missing facts pauses execution. A verified rescue waiting solely on rider or recipient capacity is reconsidered when participant availability changes. Capacity monitoring runs in operations mode too.
+
+In operations mode the dispatch worker sends the offer, authenticated participants report custody events, and the assigned recipient acknowledges delivery. Synthetic participant actions are restricted to private demo sessions. `GET /api/agents` describes the responsibilities active in each mode.
+
+Try **Batch exceeds rider capacity** to observe the Supervisor's tool choice. A verified 90-meal batch initially exceeds either rider's capacity. When two loads can fit, the Supervisor can ask Planning to reserve both or wait for a change. Its decision uses the configured planning provider. With rules it attempts the split. A failed split rolls back both reservations, and the original batch retains its deadlines. Open each child load to see its decisions. In operations mode splitting requires operator authorization.

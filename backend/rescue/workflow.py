@@ -15,6 +15,22 @@ OPEN_CASE = {"HUMAN_REVIEW","SAFETY_BLOCKED","NEEDS_CLARIFICATION","HUMAN_REQUIR
 TERMINAL = {"DELIVERED","CANCELLED","EXPIRED","DISPOSED"}
 
 
+DEMO_HANDOFFS = {
+    "ASSIGNED": ("Demo rider", "ACCEPT", "rider_id"),
+    "ACCEPTED": ("Demo rider", "PICKUP", "rider_id"),
+    "PICKED_UP": ("Demo rider", "TRANSIT", "rider_id"),
+    "IN_TRANSIT": ("Demo recipient", "DELIVER", "ngo_id"),
+}
+
+
+def schedule(u, w):
+    key = "auto/" + w["id"]
+    if w["status"] in DEMO_HANDOFFS or (w["status"] in OPEN_CASE and (w.get("deadline") or w.get("pickup_deadline"))):
+        u.put(key, {"workflow_id": w["id"], "updated": w["updated"]})
+    else:
+        u.remove(key)
+
+
 class Problem(Exception):
     def __init__(self,status,message):
         self.status,self.message = status,message
@@ -93,6 +109,10 @@ def snapshot(w):
 
 def record(u,w,actor,status,reason):
     w.update(status=status,reason=reason,updated=stamp())
+    if status != "HUMAN_REQUIRED":
+        w.pop("watch_capacity", None)
+    if u.scope.startswith("demo/") and w.get("autonomous_demo"):
+        schedule(u, w)
     if not u.scope.startswith("demo/"):
         timer="timer/"+w["id"]
         if status in PRE_PICKUP | {"PICKED_UP","IN_TRANSIT"} or (status in OPEN_CASE and (w.get("pickup_deadline") or w.get("deadline"))):
@@ -120,7 +140,24 @@ def record(u,w,actor,status,reason):
     return snapshot(w)
 
 
+def capacity_signature(ngos, riders):
+    states = sorted((n["id"], n["online"], n["remaining"], sorted(n["categories"])) for n in ngos)
+    vehicles = sorted((r["id"], r["online"], r["capacity"], r.get("owner")) for r in riders)
+    return sha256(json.dumps([states, vehicles]).encode()).hexdigest()
+
+
+def reconsider_capacity(u, w):
+    if not w.get("watch_capacity") or w["status"] != "HUMAN_REQUIRED":
+        return
+    if min(datetime.fromisoformat(w[key]) for key in ("pickup_deadline", "deadline")) <= now():
+        return record(u, w, "Supervisor", "EXPIRED", "Deadline elapsed while waiting for capacity.")
+    signature = capacity_signature(u.rows("ngo/"), u.rows("rider/"))
+    if signature != w["watch_capacity"]:
+        return propose(u, w, "Supervisor", recovery=bool(w["attempts"]))
+
+
 def propose(u,w,actor,delay=0,*,recovery=False):
+    w.pop("watch_capacity", None)
     clock=now()
     missing = []
     if not w.get("quantity"):
@@ -173,6 +210,10 @@ def propose(u,w,actor,delay=0,*,recovery=False):
           f"{len(feasible)} of {len(ngos)*len(riders)} pairs passed route and capacity checks.")
     if not feasible:
         status="SAFETY_BLOCKED" if "Route exceeds pickup or delivery deadline" in rejected else "HUMAN_REQUIRED"
+        capacity_reasons = {"Rider unavailable or carrying capacity insufficient",
+                            "Recipient availability, capacity or dietary acceptance"}
+        if status == "HUMAN_REQUIRED" and set(rejected) <= capacity_reasons and w["attempts"] < 3:
+            w["watch_capacity"] = capacity_signature(ngos, riders)
         return record(u,w,actor,status,"; ".join(rejected) or "No registered candidates")
     proposal, agent_name, mode, reason = choose(feasible,w["quantity"],recovery)
     _,_,rid,nid,pickup,delivery=proposal
@@ -211,7 +252,7 @@ def propose(u,w,actor,delay=0,*,recovery=False):
     return record(u,w,actor,"ASSIGNED","Rider and recipient capacity reserved. Awaiting acceptance.")
 
 
-def intake(u,vendor,draft,actor,delay=0):
+def intake(u,vendor,draft,actor,delay=0,*,autonomous_demo=False):
     require(u,"vendor/"+vendor)
     created=now()
     pickup=(created+timedelta(minutes=draft.pickup_minutes)).isoformat() if draft.pickup_minutes else None
@@ -219,7 +260,9 @@ def intake(u,vendor,draft,actor,delay=0):
     w=dict(id=created.strftime("%Y%m%d%H%M%S%f")+"-"+uid()[:12],vendor_id=vendor,created=created.isoformat(),quantity=draft.quantity,
         pickup_deadline=pickup,category=draft.category,deadline=pickup if demo else None,
         evidence={"source":"synthetic fixture"} if demo else None,plan_id=None,attempts=0,route_delay=delay)
-    event(u,w["id"],"Intake agent","EXTRACTION","Produced the structured donation draft.")
+    if autonomous_demo and demo:
+        w["autonomous_demo"] = True
+    event(u,w["id"],"Intake agent","EXTRACTION",f"{draft._execution}: extracted the donation facts.")
     return propose(u,w,actor,delay)
 
 

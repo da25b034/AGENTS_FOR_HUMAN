@@ -24,6 +24,7 @@ from backend.rescue.store import configured_store, Unit, Conflict, transact
 from backend.rescue.workflow import (OPEN_CASE, TERMINAL, Problem, command, event, intake, now,
     propose, record, require, seed, snapshot, stamp, step)
 from backend.rescue.worker import run
+from backend.rescue.supervisor import register
 
 MODE=os.getenv("APP_MODE","demo")
 if MODE not in {"demo","operations"}:
@@ -138,6 +139,7 @@ def demo_session():
 
 
 class Message(BaseModel):
+    autonomous_demo:bool=False
     sender_id:str=Field(min_length=1,max_length=128)
     text:str=Field(min_length=3,max_length=2000)
     idempotency_key:str|None=Field(default=None,max_length=128)
@@ -149,6 +151,12 @@ def accept_message(p,body,key):
         raise Problem(403,"Donor identity mismatch")
     # Extraction has no external writes. Replayed commands reuse the committed result.
     payload=body.model_dump(exclude={"idempotency_key"})
+    if not body.autonomous_demo:
+        payload.pop("autonomous_demo")  # Preserve fingerprints for existing clients.
+    elif MODE != "demo":
+        raise Problem(422, "Simulated handoffs require demo mode")
+    else:
+        register(store, scope)
     receipt="receipt/"+hashlib.sha256((actor+"|"+key).encode()).hexdigest()
     if store.read(scope,receipt):
         return command(store,scope,actor,key,payload,lambda u:None)
@@ -157,7 +165,8 @@ def accept_message(p,body,key):
     except Exception:
         log.warning("Signal extraction unavailable; using deterministic parser")
         draft=extract(body.text)
-    return command(store,scope,actor,key,payload,lambda u:intake(u,body.sender_id,draft,actor))
+        draft._execution = "fallback"
+    return command(store,scope,actor,key,payload,lambda u:intake(u,body.sender_id,draft,actor,autonomous_demo=body.autonomous_demo))
 
 
 @app.post("/api/webhooks/whatsapp",status_code=202)
@@ -220,18 +229,22 @@ async def provider(request:Request):
 
 
 @app.post("/api/simulation/trigger/{name}",status_code=202)
-def scenario(name:str,p=Depends(principal),key=Depends(request_key)):
-    if MODE!="demo" or name not in {"normal","clarification","safety_block","rider_failure"}:
+def scenario(name:str,p=Depends(principal),key=Depends(request_key),autonomous_demo:bool=False):
+    if MODE!="demo" or name not in {"normal","clarification","safety_block","rider_failure","capacity_split"}:
         raise Problem(404,"Unknown demonstration")
+    if autonomous_demo:
+        register(store, p[0])
     def simulate(u):
         msg="45 vegetarian meals pickup within 60 minutes"
+        if name=="capacity_split":
+            msg="90 vegetarian meals pickup within 60 minutes"
         if name=="clarification":
             msg="We have food to donate"
-        result=intake(u,"vendor_1",extract(msg),"simulation",100 if name=="safety_block" else 0)
+        result=intake(u,"vendor_1",extract(msg),"simulation",100 if name=="safety_block" else 0, autonomous_demo=autonomous_demo)
         if name=="rider_failure" and result["status"]=="ASSIGNED":
             return step(u,require(u,"workflow/"+result["id"]),"FAIL","simulation",expected_plan=result["plan_id"])
         return result
-    return command(store,p[0],p[2],key,{"scenario":name},simulate)
+    return command(store,p[0],p[2],key,({"scenario":name,"autonomous_demo":True} if autonomous_demo else {"scenario":name}),simulate)
 
 
 class Action(BaseModel):
@@ -391,12 +404,22 @@ def agents():
     planning_provider = bool(os.getenv("RESCUE_AGENT_MODEL") or os.getenv("OLLAMA_MODEL"))
     intake_provider = bool(os.getenv("OLLAMA_MODEL") or (MODE=="operations" and os.getenv("SIGNAL_MODEL_ID")))
     return {
-        "supervisor": "deterministic lifecycle and transactional execution",
+        "supervisor": "transactional lifecycle; model-assisted split or wait decision in autonomous demos",
         "signal": "model-assisted intake configured" if intake_provider else "deterministic intake",
         "allocation": "planning agent",
         "recovery": "recovery agent",
         "planning_provider_configured": planning_provider,
         "safety": "AnnaGuard deterministic gate",
+        "roles": {
+            "Intake": "Extract donation facts and identify missing fields",
+            "Planning": "Rank eligible rider and recipient pairs for the initial assignment",
+            "Recovery": "Select a replacement pair after pre-pickup failure or offer expiry",
+            "AnnaGuard": "Enforce evidence, dietary, capacity and time constraints",
+            "Supervisor": "Commit guarded reservations, monitor capacity and enforce custody transitions. In autonomous demos choose wait or delegate a split.",
+            "Dispatch": "Send operational offers and retry failed sends",
+            **({"Demo rider": "Simulate acceptance, pickup and transit",
+                "Demo recipient": "Simulate receipt of an assigned delivery"} if MODE=="demo" else {}),
+        },
     }
 
 
