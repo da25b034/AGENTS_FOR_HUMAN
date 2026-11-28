@@ -76,6 +76,18 @@ The default dispatch driver posts a signed JSON offer to DISPATCH_URL. Verify th
 
 ROUTING_URL selects an HTTPS OSRM-compatible routing deployment. Leave route fields blank during evidence review to request a fresh road matrix. Quote failure holds the rescue; manual, independently verified quotes are also supported. SIGNAL_MODEL_ID enables Bedrock for intake. Neither integration can override the deterministic reservation policy.
 
+### Optional Ollama intake
+
+Run Ollama where FastAPI can reach it, pull a model, and set `OLLAMA_MODEL` to the exact tag.
+`OLLAMA_BASE_URL` defaults to `http://127.0.0.1:11434`. Set it to a reachable
+Ollama service URL when the two run on different hosts. The Ollama endpoint
+receives donor text for extraction. Configure access to suit that data.
+
+The rules handle clear inputs first, including “34 full plate butter chicken, 60 minutes”.
+Ollama can complete missing draft fields from free text using the intake JSON schema.
+The workflow still asks for missing information. If the model fails, intake uses the rules.
+A Render process cannot reach Ollama running at localhost on your laptop.
+
 ## Verification and release
 
 ```sh

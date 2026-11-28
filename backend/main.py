@@ -153,7 +153,7 @@ def accept_message(p,body,key):
     if store.read(scope,receipt):
         return command(store,scope,actor,key,payload,lambda u:None)
     try:
-        draft=extract(body.text,MODE=="operations")
+        draft=extract(body.text,MODE=="operations" or bool(os.getenv("OLLAMA_MODEL")))
     except Exception:
         log.warning("Signal extraction unavailable; using deterministic parser")
         draft=extract(body.text)

@@ -128,6 +128,31 @@ class Lifecycle(unittest.TestCase):
         self.assertIsNone(extract("4 trays of biryani and 30 naans").quantity)
         self.assertIsNone(extract("12.5 plates").quantity)
 
+    def test_shorthand_pickup_window_assigns_directly(self):
+        result = self.post("events/webhook/whatsapp", {
+            "sender_id": "vendor_1", "text": "34 full plate butter chicken, 60 minutes",
+        }, expected=202)
+        self.assertEqual((result["quantity"], result["status"]), (34, "ASSIGNED"))
+        self.assertIsNone(extract("34 plates of butter chicken, cooked 60 minutes ago").pickup_minutes)
+
+    def test_ollama_structured_draft_and_unavailable_fallback(self):
+        import httpx
+        with patch.dict(os.environ, {"OLLAMA_MODEL": "fixture"}):
+            response = httpx.Response(
+                200, json={"message": {"content": '{"quantity":34,"pickup_minutes":60,"category":"non-vegetarian"}'}},
+                request=httpx.Request("POST", "http://127.0.0.1:11434/api/chat"),
+            )
+            with patch("backend.rescue.signal.httpx.post", return_value=response) as post:
+                self.assertEqual(extract("Food for thirty-four, collect in an hour", True).quantity, 34)
+                self.assertIn("quantity", post.call_args.kwargs["json"]["format"]["properties"])
+                self.assertEqual(extract("34 full plate butter chicken, 60 minutes", True).quantity, 34)
+                self.assertEqual(post.call_count, 1)
+            with patch("backend.rescue.signal.httpx.post", side_effect=httpx.ConnectError("offline")):
+                result = self.post("events/webhook/whatsapp", {
+                    "sender_id": "vendor_1", "text": "34 full plate butter chicken",
+                }, expected=202)
+                self.assertEqual((result["quantity"], result["status"]), (34, "NEEDS_CLARIFICATION"))
+
     def test_sessions_are_isolated(self):
         r=self.scenario();other=self.client.post("/api/demo/session").json()["token"]
         h={"Authorization":"Bearer "+other}
