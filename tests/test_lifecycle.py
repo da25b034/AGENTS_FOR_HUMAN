@@ -135,6 +135,25 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual((result["quantity"], result["status"]), (34, "ASSIGNED"))
         self.assertIsNone(extract("34 plates of butter chicken, cooked 60 minutes ago").pickup_minutes)
 
+    def test_count_and_compact_dish_name_assigns_without_model(self):
+        text = "34 butterchicken, 60 minutes"
+        result = self.post("events/webhook/whatsapp", {
+            "sender_id": "vendor_1", "text": text,
+        }, expected=202)
+        self.assertEqual((result["quantity"], result["status"]), (34, "ASSIGNED"))
+        draft = extract("34 x Butter-Chicken; pickup within 1 hour")
+        self.assertEqual((draft.quantity, draft.pickup_minutes, draft.category),
+                         (34, 60, "non-vegetarian"))
+        for ambiguous in (
+            "34 kg butter chicken, 60 minutes",
+            "34 trays of butter chicken, 60 minutes",
+            "34 butterchicken and 45 naans, 60 minutes",
+            "34 butterchicken and 2 biryanis, 60 minutes",
+            "about 34 butterchicken, 60 minutes",
+        ):
+            with self.subTest(ambiguous=ambiguous):
+                self.assertIsNone(extract(ambiguous).quantity)
+
     def test_ollama_structured_draft_and_unavailable_fallback(self):
         import httpx
         with patch.dict(os.environ, {"OLLAMA_MODEL": "fixture"}):

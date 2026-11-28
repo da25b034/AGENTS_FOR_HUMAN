@@ -6,6 +6,11 @@ import httpx
 from pydantic import BaseModel, Field
 
 
+# These names can denote individual restaurant orders in count + dish shorthand.
+# Bulk packaging and any additional text in the dish field require clarification.
+MAIN_DISH = r"(?:butter[ -]*chicken|chicken[ -]*tikka[ -]*masala)"
+
+
 class Draft(BaseModel):
     quantity: int | None = Field(default=None, ge=1, le=10000)
     pickup_minutes: int | None = Field(default=None, ge=1, le=1440)
@@ -91,11 +96,21 @@ def extract_rules(text):
         parsed = one([amount], 1440 // scale)
         minutes = parsed * scale if parsed else None
 
+    if not quantity and minutes is not None:
+        shorthand = re.fullmatch(
+            rf"\s*(\d{{1,5}})\s+(?:x\s+)?\s*{MAIN_DISH}\s*[,;]\s*"
+            r"(?:(?:pickup|collect)\s+(?:within|in)\s+)?"
+            r"\d+\s*(?:minutes?|mins?|hours?|hrs?)\s*[.!]?\s*",
+            text, re.I,
+        )
+        if shorthand:
+            quantity = [shorthand[1]]
+
     category = "unknown"
     explicit_nonveg = re.compile(r"\bnon[ -]?(?:veg|vegetarian)\b", re.I)
     without_nonveg = explicit_nonveg.sub("", text)
     vegetarian = bool(re.search(r"\b(?:veg|vegetarian)\b", without_nonveg, re.I))
-    nonvegetarian = bool(explicit_nonveg.search(text) or re.search(r"\bbutter chicken\b", text, re.I))
+    nonvegetarian = bool(explicit_nonveg.search(text) or re.search(rf"\b{MAIN_DISH}\b", text, re.I))
     if vegetarian != nonvegetarian:
         category = "vegetarian" if vegetarian else "non-vegetarian"
     return Draft(quantity=one(quantity, 10000), pickup_minutes=minutes, category=category)
