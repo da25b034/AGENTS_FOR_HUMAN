@@ -2,6 +2,13 @@
 
 AnnaSetu coordinates food rescue from a donor report to recipient-confirmed delivery. A donor, rider, recipient and operator share one workflow identity. The signal extractor proposes fields, the supervisor owns state transitions, and a deterministic policy decides which proposals can be reserved. A versioned transaction commits assignments. A background worker sends offers and handles expiry.
 
+## Live demo
+
+[Open AnnaSetu v2](https://annasetuv2.onrender.com/)
+
+Try **Guided simulations → Normal rescue** to follow a 45-meal donation from assignment to confirmed delivery.
+
+
 ## Start the complete demo
 
 Use Python 3.12 and Node 22 or newer. From the extracted project root:
