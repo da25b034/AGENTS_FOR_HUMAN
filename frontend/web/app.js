@@ -208,10 +208,15 @@ async function openRescue(id, focus) {
     el("split").hidden = role !== "operator" || !cases.includes(w.status) || !w.evidence || !!w.parent_id;
     el("evidence").hidden = !cases.includes(w.status) || role !== "operator";
     el("clarify").hidden = w.status !== "NEEDS_CLARIFICATION" || ![ "operator", "vendor" ].includes(role);
+    el("missingQtyField").hidden = !!w.quantity;
+    el("missingQty").disabled = !!w.quantity;
+    el("missingTimeField").hidden = !!w.pickup_deadline;
+    el("missingTime").disabled = !!w.pickup_deadline;
     el("quoteFields").hidden = mode === "demo";
     if (pinned !== id) {
         pinned = id;
         el("evidence").reset();
+        el("clarify").reset();
         el("qty").value = w.quantity || "";
         el("category").value = w.category;
         el("pickup").value = local(w.pickup_deadline);
@@ -379,9 +384,8 @@ el("clarify").onsubmit = e => {
     e.preventDefault();
     act(async () => {
         const r = await mutation("/workflows/" + selected + "/clarify", {
-            quantity: +el("missingQty").value,
-            pickup_deadline: new Date(el("missingTime").value).toISOString(),
-            category: el("missingCat").value
+            quantity: el("missingQty").disabled ? undefined : +el("missingQty").value,
+            pickup_deadline: el("missingTime").disabled ? undefined : new Date(el("missingTime").value).toISOString()
         });
         await resultView(r);
     });

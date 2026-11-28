@@ -121,8 +121,13 @@ def record(u,w,actor,status,reason):
 
 def propose(u,w,actor,delay=0):
     clock=now()
-    if not w.get("quantity") or not w.get("pickup_deadline"):
-        return record(u,w,actor,"NEEDS_CLARIFICATION","Supply meal quantity and an absolute pickup deadline.")
+    missing = []
+    if not w.get("quantity"):
+        missing.append("how many people the donation can serve")
+    if not w.get("pickup_deadline"):
+        missing.append("the latest pickup time")
+    if missing:
+        return record(u,w,actor,"NEEDS_CLARIFICATION","Please enter " + " and ".join(missing) + ".")
     if datetime.fromisoformat(w["pickup_deadline"])<=clock or (w.get("deadline") and datetime.fromisoformat(w["deadline"])<=clock):
         return record(u,w,actor,"EXPIRED","The original deadline has elapsed.")
     if not w.get("evidence") or not w.get("deadline"):

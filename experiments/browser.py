@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as temp:
                 errors=[]
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 page.goto(base);expect(page.locator('#metrics')).to_contain_text('0 confirmed')
-                page.get_by_label('Meal quantity, category and pickup window').fill("45 non-vegetarian meals in 60 minutes")
+                page.get_by_label('Describe the food in your own words').fill("45 non-vegetarian meals in 60 minutes")
                 page.get_by_role('button',name='Submit report').click()
                 expect(page.locator('#title')).to_contain_text('ASSIGNED')
                 for label,status in [('Accept offer','ACCEPTED'),('Confirm pickup','PICKED_UP'),('Start transit','IN_TRANSIT'),('Confirm receipt','DELIVERED')]:

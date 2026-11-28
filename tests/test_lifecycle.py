@@ -108,6 +108,26 @@ class Lifecycle(unittest.TestCase):
         result=self.post("workflows/"+r["id"]+"/clarify",dict(quantity=15,category="vegetarian",pickup_deadline=(wf.now()+timedelta(hours=1)).isoformat()))
         self.assertEqual(result["id"],r["id"]);self.assertEqual(result["status"],"ASSIGNED")
 
+    def test_free_text_plate_count_and_partial_clarification(self):
+        text = "34 full plate butter chicken with 45 naans"
+        r = self.post("events/webhook/whatsapp", {"sender_id": "vendor_1", "text": text}, expected=202)
+        self.assertEqual(r["status"], "NEEDS_CLARIFICATION")
+        self.assertEqual(r["quantity"], 34)
+        self.assertEqual(r["reason"], "Please enter the latest pickup time.")
+        result = self.post("workflows/"+r["id"]+"/clarify",
+                           {"pickup_deadline": (wf.now()+timedelta(hours=1)).isoformat()})
+        self.assertEqual(result["id"], r["id"])
+        self.assertEqual(result["quantity"], 34)
+        self.assertEqual(result["status"], "ASSIGNED")
+
+    def test_serving_units_and_ambiguous_package_sizes(self):
+        draft = extract("34 full plates of butter chicken with 45 naans, collect within 1 hour")
+        self.assertEqual((draft.quantity, draft.pickup_minutes), (34, 60))
+        self.assertEqual(extract("Biryani for an event; serves 25 people").quantity, 25)
+        self.assertEqual(extract("20 thalis and 40 rotis").quantity, 20)
+        self.assertIsNone(extract("4 trays of biryani and 30 naans").quantity)
+        self.assertIsNone(extract("12.5 plates").quantity)
+
     def test_sessions_are_isolated(self):
         r=self.scenario();other=self.client.post("/api/demo/session").json()["token"]
         h={"Authorization":"Bearer "+other}

@@ -414,9 +414,9 @@ def inbox(p=Depends(principal),cursor:str|None=None):
 
 
 class Clarification(BaseModel):
-    quantity:int=Field(gt=0,le=10000)
-    pickup_deadline:AwareDatetime
-    category:Literal["vegetarian","non-vegetarian","unknown"]
+    quantity:int|None=Field(default=None,gt=0,le=10000)
+    pickup_deadline:AwareDatetime|None=None
+    category:Literal["vegetarian","non-vegetarian","unknown"]|None=None
 
 
 @app.post("/api/workflows/{wid}/clarify")
@@ -427,11 +427,15 @@ def clarify(wid:str,body:Clarification,p=Depends(principal),key=Depends(request_
             raise Problem(403,"Donor or operator required")
         if w["status"]!="NEEDS_CLARIFICATION":
             raise Problem(409,"No clarification pending")
-        deadline=body.pickup_deadline.astimezone(timezone.utc).isoformat()
-        if w["pickup_deadline"] and deadline>w["pickup_deadline"]:
-            raise Problem(422,"Pickup deadline cannot be extended")
-        w.update(quantity=body.quantity,pickup_deadline=deadline,category=body.category)
-        if MODE=="demo" and not w["deadline"]:
+        deadline=w["pickup_deadline"]
+        if body.pickup_deadline is not None:
+            supplied=body.pickup_deadline.astimezone(timezone.utc)
+            if deadline and supplied>datetime.fromisoformat(deadline):
+                raise Problem(422,"Pickup deadline cannot be extended")
+            deadline=supplied.isoformat()
+        w.update(quantity=body.quantity or w["quantity"],pickup_deadline=deadline,
+                 category=body.category or w["category"])
+        if MODE=="demo":
             w["deadline"]=deadline
         event(u,wid,p[2],"CLARIFICATION","Donor details supplied")
         return propose(u,w,p[2])
