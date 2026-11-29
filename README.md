@@ -6,8 +6,15 @@ AnnaSetu coordinates food rescue from a donor report to recipient-confirmed deli
 
 [Open AnnaSetu v2](https://annasetuv2.onrender.com/)
 
-Try **Guided simulations → Normal rescue** to follow a 45-meal donation from assignment to confirmed delivery.
+### Rider-failure walkthrough
 
+[![AnnaSetu walkthrough preview showing a rescue awaiting recipient confirmation](docs/demo/rider-failure-preview.png)](docs/demo/rider-failure.mp4)
+
+[Watch or download the walkthrough (MP4)](docs/demo/rider-failure.mp4)
+
+A rider fails before pickup on a simulated 45-meal rescue. The decision history shows the Recovery agent selecting a replacement within the original deadlines. The simulated rider advances automatically, and the total stays at zero until the recipient confirms receipt.
+
+To try it yourself, leave **Simulate rider actions automatically** enabled and choose **Guided simulations → Rider failure**. When the rescue shows **Awaiting recipient confirmation**, click **Confirm receipt**.
 
 ## Start the complete demo
 
