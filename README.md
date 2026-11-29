@@ -216,20 +216,31 @@ The AWS stack is infrastructure I defined for staging. My public demo is hosted 
 
 | Check | What I verified |
 | --- | --- |
-| **SQLite contention** | 240 competing rescue requests across 10 rounds with 12 threads. Exactly one reservation committed per round and recipient capacity stayed consistent. |
-| **DynamoDB Local** | A stale version rejected the entire write set. The integration test verified that an earlier item from the same transaction was never inserted. |
-| **Browser and CI** | Playwright covers manual and automatic rescue flows and checks that the confirmed-meal counter stays at zero until receipt. [GitHub Actions run #11](https://github.com/da25b034/AGENTS_FOR_HUMAN/actions/runs/46284239125) passed the Python suite, browser checks, Docker build, and CDK tests and synthesis. |
+| **Python regression suite** | 51 passed locally. The DynamoDB Local integration test was skipped in that run because it requires a separate service. The suite covers deadline-preserving reassignment, split rollback, custody review, and recipient-confirmed delivery. |
+| **SQLite contention** | I submitted 240 competing requests across 10 independent rounds with 12 threads. Each round had capacity for one 45-meal rescue. Exactly one reservation committed per round and recipient capacity stayed consistent. |
+| **DynamoDB Local** | A stale version rejected the entire write set. The integration test checks that an earlier item from the same transaction is never inserted. CI starts a separate DynamoDB Local service for this check. |
+| **Browser and CI** | Playwright checks manual handoffs at 320, 390, 768, and 1440 pixels. It also checks that the automatic flow pauses for receipt and counts meals only after confirmation. [GitHub Actions run #11](https://github.com/da25b034/AGENTS_FOR_HUMAN/actions/runs/46284239125) passed the Python suite, browser checks, Docker build, CDK tests, and synthesis. |
+| **Offline planner** | Across 200 fixed-seed synthetic batches, the exact small-batch solver matched 26,805 meals compared with 21,565 for arrival-order greedy, a 24.3% increase in modeled allocations. The solver improved meal count in 165 batches. Live assignment uses the eligible-route workflow described above. |
+
+### Reproduce the checks
+
+From the repository root, use the same Python environment as the local setup.
 
 ```bash
 python -m unittest discover -s tests -v
 python -m experiments.contention
+python -m experiments.planning
 npm --prefix frontend run build
 python -m pip install playwright
 python -m playwright install chromium
 python experiments/browser.py
 ```
 
-I kept the exact small-batch matching and forecast comparisons in [offline experiments](experiments/). The demo uses synthetic data and simulated rider actions. Operational use would require validating the food-handling policy with a pilot operator, exercising real dispatch and authentication, and load-testing the managed datastore. The [validation notes](VALIDATION.md) document those staging checks and earlier experiments.
+The contention and browser checks use isolated test stores. See the [verification workflow](.github/workflows/verify.yml) for DynamoDB Local and the full CI setup.
+
+### Before an operational pilot
+
+The live demo uses synthetic data and simulated rider actions. The allocation experiment measures modeled outcomes. I would validate the food-handling policy, evidence, and custody procedures with operators before real dispatch. Staging would also cover Cognito roles, signed provider callbacks and retry behavior, and concurrent load and backup restoration on managed DynamoDB. The [AWS staging guide](infrastructure/README.md) covers setup and v1 data reconciliation.
 
 | Code | Responsibility |
 | --- | --- |
